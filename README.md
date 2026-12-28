@@ -15,6 +15,13 @@ cargo run --release -- qbproof1...   # and what a payment receipt proves
 cargo run --release -- qbview1...    # and what a view key can read
 ```
 
+To try it, take a payment of ours, and the view key of the wallet that made it. The wallet is only there for this.
+
+```sh
+cargo run --release -- qbproof1zm8skjw4x2nus24jhtf8c5q0yw4pkua9mffxs0vffjcy3e9r56xa3ftzuee8787vatksfj400atvxj2awnwr4anqfx745d0kekjsqrqqmcyzy2vn00tk3ss0zjcfxdk30dftjrnf29axg43zta0yxs3pz49sm8vazj
+cargo run --release -- qbview1qfhcklzzzqak80l0xauxk3npa8maxjke4jxergrrc4j2w7kxtf825jzudpayvlmwrg7qyld0g5zxnqgulcslxanf0l0jh4v3r0pj7d39whn9qk4gkz9vddt6xu6wnh9wz7ha09gxn8n39dcfa77p4trvksda3f4f2ttd39ytywj85vvenhsj4q86u35z3s7hsze6wd8q2mgdgtug8zrzapjf2erkdhsp2j0et638v93csh3jm8zzx2ftxj0vv9n6ksnv7rc3
+```
+
 The receipt or view key stays on your computer. The program only asks the site for the blocks, always from the first one. It stops with an error, and with exit code 1, at the first thing that does not hold.
 
 ## What it checks
