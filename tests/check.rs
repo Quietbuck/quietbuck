@@ -2,7 +2,7 @@
 
 use quietbuck_verify::{
     chain::{Block, Chain, Commit, Finalized, Genesis},
-    payment::{payments, Kind, Payment, Pool},
+    payment::{payments, Kind, Payment, Pools},
     reader::{Key, Seen, ViewKey},
     Ledger,
 };
@@ -58,10 +58,52 @@ fn the_chain_the_receipt_and_the_keys() {
             Ok(())
         }).unwrap();
     }
-    assert_eq!((ledger.chain.height, ledger.count, ledger.pool.holds), (blocks.len() as u64, [2, 3, 2], about["pool"].as_u64().unwrap()));
+    assert_eq!((ledger.chain.height, ledger.count, ledger.pools.coin.holds), (blocks.len() as u64, [2, 3, 2], about["pool"].as_u64().unwrap()));
     assert_eq!(balances, wallets.iter().map(|w| w["balance"].as_i64().unwrap() as i128).collect::<Vec<_>>());
     assert_eq!((proved.len(), proved[0].amount, proved[0].memo.as_str()), (1, 12_500_000_000, "Invoice 2041"));
     assert!(seen.contains(&(0, 12_500_000_000, "Invoice 2041".into())));
+}
+
+/// The same with a token that somebody brought to the chain.
+#[test]
+fn a_token_has_a_pool_of_its_own() {
+    let about: Value = serde_json::from_str(include_str!("tokens.json")).unwrap();
+    let genesis: Genesis = serde_json::from_value(about["genesis"].clone()).unwrap();
+    let blocks: Vec<Finalized> = bincode::deserialize(include_bytes!("tokens.bin")).unwrap();
+    let mint: solana_pubkey::Pubkey = about["mint"].as_str().unwrap().parse().unwrap();
+    let token = Some(mint.to_bytes());
+    let (full, Key::Receipt(receipt)) = (view(&about["full"]), Key::read(about["receipt"].as_str().unwrap()).unwrap()) else { panic!("not a receipt") };
+    let (mut ledger, mut coins, mut tokens, mut proved) = (Ledger::new(&genesis).unwrap(), 0, 0, vec![]);
+    for f in &blocks {
+        ledger.accept(f, |name, p| {
+            *(if p.token == token { &mut tokens } else { &mut coins }) += full.open(p).1;
+            proved.extend((*name == receipt.signature).then(|| receipt.open(p).ok()).flatten().map(|o| (p.token, o.amount, o.memo)));
+            Ok(())
+        }).unwrap();
+    }
+    assert_eq!((coins, tokens), (about["coins"].as_i64().unwrap() as i128, about["tokens"].as_i64().unwrap() as i128));
+    assert_eq!(proved, [(token, 123_456_789, "for lunch".to_string())]);
+    // 500.5 of it went in, and 24.456789 out again.
+    assert_eq!((ledger.pools.tokens.len(), ledger.pools.tokens[&mint.to_bytes()].holds), (1, 476_043_211));
+    assert_eq!(ledger.count, [4, 2, 2], "what pays the fee for a token is not counted");
+
+    // A payment with this token holds for no other one, and its notes are not
+    // to be found in another pool. The validators name all pools together.
+    let (chain, all) = (genesis.chain_id(), transactions(&blocks));
+    let paid = all.iter().find(|t| payments(t).unwrap().iter().any(|p| p.token.is_some() && p.kind == Kind::Private)).unwrap();
+    let at = paid.message.instructions().iter().position(|i| i.data[0] == 2 && i.data.len() > 100).unwrap();
+    let of = |t: &VersionedTransaction| payments(t).unwrap().into_iter().find(|p| p.token.is_some()).unwrap();
+    of(paid).check(&chain).unwrap();
+    let mut other = paid.clone();
+    instruction(&mut other, at)[5] ^= 1;
+    assert!(of(&other).check(&chain).is_err());
+    let mut fewer = Pools::default();
+    for p in all.iter().flat_map(|t| payments(t).unwrap()).filter(|p| p.token.is_none()) {
+        fewer.accept(&p, &chain).unwrap();
+    }
+    assert_eq!(fewer.coin.holds, ledger.pools.coin.holds);
+    assert_ne!(fewer.root(), ledger.pools.root());
+    assert!(why(fewer.accept(&of(paid), &chain)).contains("notes that this chain does not have"));
 }
 
 #[test]
@@ -124,7 +166,7 @@ fn a_payment_that_was_changed_is_refused() {
         assert!(only(&longer).is_err());
     }
 
-    let mut pool = Pool::default();
+    let mut pool = Pools::default();
     let last = only(all.last().unwrap()).unwrap();
     assert!(why(pool.accept(&last, &chain)).contains("notes that this chain does not have"));
     for t in &all {

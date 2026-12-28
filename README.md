@@ -29,8 +29,8 @@ The receipt or view key stays on your computer. The program only asks the site f
 | | |
 |---|---|
 | **Blocks** | Each block names the one before it, back to the genesis file, and is signed by more than two thirds of the validators. |
-| **Private payments** | Every zero-knowledge proof and every signature holds. No note is spent twice, and only notes that exist are spent. |
-| **The pool** | No more leaves the private pool than went in. |
+| **Private payments** | Every zero-knowledge proof and every signature holds, for the token that the payment names. No note is spent twice, and only notes that exist are spent. |
+| **The pools** | No more leaves a private pool than went in. QBUCK has one, and so has every other token that is paid with privately. |
 | **Receipts** | The amount, the address and the memo are the ones that were encrypted in that payment. |
 | **View keys** | What the key can read: payments received, and with a full key also those sent and the balance. |
 

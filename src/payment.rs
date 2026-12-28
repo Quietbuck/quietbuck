@@ -15,7 +15,7 @@ use orchard::{
 use solana_pubkey::Pubkey;
 use solana_transaction::versioned::VersionedTransaction;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     sync::OnceLock,
 };
 use zcash_note_encryption::note_bytes::NoteBytes;
@@ -43,8 +43,13 @@ pub struct Payment {
     pub kind: Kind,
     pub amount: u64,
     pub fee: u64,
+    /// The mint of the token that was paid with; `None` for QBUCK. Payments
+    /// with a token have no fee: that is paid by one in QBUCK beside it.
+    pub token: Option<[u8; 32]>,
     /// The public account of a deposit or withdrawal.
     account: [u8; 32],
+    /// The hash of all of its bytes.
+    call: [u8; 32],
     bundle: Bundle<Authorized, i64>,
 }
 
@@ -60,10 +65,14 @@ fn program() -> Pubkey {
 pub fn payments(tx: &VersionedTransaction) -> Result<Vec<Payment>> {
     let keys = tx.message.static_account_keys();
     let ours = |i: u8| keys.get(i as usize) == Some(&program());
-    tx.message.instructions().iter().filter(|ix| ours(ix.program_id_index)).map(|ix| {
+    // Whoever begins the pool of a token pays nothing with that.
+    let begins = |data: &[u8]| data.len() == 34 && data[..2] == [3, 1];
+    tx.message.instructions().iter().filter(|ix| ours(ix.program_id_index) && !begins(&ix.data)).map(|ix| {
         let mut p = Payment::read(&ix.data)?;
         if p.kind != Kind::Private {
-            let at = *ix.accounts.get(2).context("a payment without its account")? as usize;
+            // For a token it is the last account but one, before its owner.
+            let at = if p.token.is_none() { Some(2) } else { ix.accounts.len().checked_sub(2) };
+            let at = *at.and_then(|at| ix.accounts.get(at)).context("a payment without its account")? as usize;
             p.account = keys.get(at).context("the account of a payment is in a lookup table, and is only known to who runs the chain")?.to_bytes();
         }
         Ok(p)
@@ -82,8 +91,13 @@ fn number<T>(value: impl Into<Option<T>>) -> Result<T> {
 
 impl Payment {
     fn read(mut data: &[u8]) -> Result<Self> {
+        let call = *blake3::hash(data).as_bytes();
         let r = &mut data;
-        ensure!(take::<2>(r)? == [1, 1], "a payment of an unknown form");
+        let token = match take::<2>(r)? {
+            [1, 1] => None,
+            [2, 1] => Some(take::<32>(r)?),
+            _ => bail!("a payment of a form that this program does not know. Get the newest version of it: git pull"),
+        };
         let kind = match take::<1>(r)? {
             [0] => Kind::Deposit,
             [1] => Kind::Private,
@@ -101,7 +115,7 @@ impl Payment {
         let anchor: Anchor = number(Anchor::from_bytes(take(r)?))?;
         let [n] = take::<1>(r)?;
         ensure!((2..=8).contains(&n), "a payment with {n} notes");
-        ensure!(fee == if kind == Kind::Deposit { 0 } else { FEE * n as u64 }, "a payment with another fee than all others");
+        ensure!(fee == if kind == Kind::Deposit || token.is_some() { 0 } else { FEE * n as u64 }, "a payment with another fee than all others");
         let mut actions = vec![];
         for _ in 0..n {
             let spent = number(Nullifier::from_bytes(&take(r)?))?;
@@ -125,7 +139,7 @@ impl Payment {
             Authorized::from_parts(Proof::new(r.to_vec()), binding),
             VERSION,
         );
-        Ok(Payment { kind, amount, fee, account: [0; 32], bundle: bundle.ok().context("a proof of a length that cannot be")? })
+        Ok(Payment { kind, amount, fee, token, account: [0; 32], call, bundle: bundle.ok().context("a proof of a length that cannot be")? })
     }
 
     pub fn actions(&self) -> impl ExactSizeIterator<Item = &Action> {
@@ -135,7 +149,13 @@ impl Payment {
     /// What all signatures in the payment are about.
     fn signed(&self, chain: &[u8; 32]) -> [u8; 32] {
         let effects: [u8; 32] = self.bundle.commitment(TxVersion::V6).expect("one version").into();
-        let mut h = blake3::Hasher::new_derive_key("quietbuck v0.1 shielded transaction sighash");
+        let mut h = blake3::Hasher::new_derive_key(match self.token {
+            None => "quietbuck v0.1 shielded transaction sighash",
+            Some(_) => "quietbuck v0.6 shielded token transaction sighash",
+        });
+        if let Some(mint) = &self.token {
+            h.update(mint);
+        }
         h.update(chain).update(&[self.kind as u8]).update(&self.account).update(&self.amount.to_le_bytes()).update(&self.fee.to_le_bytes());
         h.update(&self.bundle.anchor().to_bytes()).update(&effects);
         *h.finalize().as_bytes()
@@ -158,11 +178,10 @@ impl Payment {
     }
 }
 
-/// All private notes there ever were, as a tree of hashes, and which are spent.
+/// All private notes there ever were in one currency, as a tree of hashes.
 pub struct Pool {
     tree: CommitmentTree<MerkleHashOrchard, 32>,
     roots: VecDeque<[u8; 32]>,
-    spent: HashSet<[u8; 32]>,
     /// What has been paid in and not out again.
     pub holds: u64,
 }
@@ -170,21 +189,19 @@ pub struct Pool {
 impl Default for Pool {
     fn default() -> Self {
         let tree = CommitmentTree::<MerkleHashOrchard, 32>::empty();
-        Pool { roots: [tree.root().to_bytes()].into(), tree, spent: HashSet::new(), holds: 0 }
+        Pool { roots: [tree.root().to_bytes()].into(), tree, holds: 0 }
     }
 }
 
 impl Pool {
-    pub fn root(&self) -> [u8; 32] {
+    fn root(&self) -> [u8; 32] {
         *self.roots.back().expect("never empty")
     }
 
-    /// Check a payment against all that came before it, and take it in.
-    pub fn accept(&mut self, p: &Payment, chain: &[u8; 32]) -> Result<()> {
-        p.check(chain)?;
+    fn accept(&mut self, p: &Payment, spent: &mut HashSet<[u8; 32]>) -> Result<()> {
         ensure!(self.roots.contains(&p.bundle.anchor().to_bytes()), "a proof about notes that this chain does not have");
         for a in p.actions() {
-            ensure!(self.spent.insert(a.nullifier().to_bytes()), "a note is spent a second time");
+            ensure!(spent.insert(a.nullifier().to_bytes()), "a note is spent a second time");
             ensure!(self.tree.append(MerkleHashOrchard::from_cmx(a.cmx())).is_ok(), "there is no room for another note");
         }
         self.roots.push_back(self.tree.root().to_bytes());
@@ -196,6 +213,38 @@ impl Pool {
             _ => p.amount.checked_add(p.fee).and_then(|out| self.holds.checked_sub(out)),
         }
         .context("more was taken out of the pool than was paid in")?;
+        Ok(())
+    }
+}
+
+/// The pool of QBUCK, and one for each token: nobody can turn one into another.
+#[derive(Default)]
+pub struct Pools {
+    pub coin: Pool,
+    pub tokens: BTreeMap<[u8; 32], Pool>,
+    /// The marks of spent notes, of all pools together.
+    spent: HashSet<[u8; 32]>,
+    /// All payments with tokens so far, as one hash.
+    told: [u8; 32],
+}
+
+impl Pools {
+    /// What the validators sign of all notes there are.
+    pub fn root(&self) -> [u8; 32] {
+        if self.tokens.is_empty() {
+            return self.coin.root();
+        }
+        blake3::derive_key("quietbuck v0.6 notes of coin and tokens", &[self.coin.root(), self.told].concat())
+    }
+
+    /// Check a payment against all that came before it, and take it in.
+    pub fn accept(&mut self, p: &Payment, chain: &[u8; 32]) -> Result<()> {
+        p.check(chain)?;
+        let Some(mint) = p.token else { return self.coin.accept(p, &mut self.spent) };
+        self.tokens.entry(mint).or_default().accept(p, &mut self.spent)?;
+        let mut h = blake3::Hasher::new_derive_key("quietbuck v0.6 token notes");
+        h.update(&self.told).update(&p.call);
+        self.told = *h.finalize().as_bytes();
         Ok(())
     }
 }

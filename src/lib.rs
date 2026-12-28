@@ -7,13 +7,13 @@ pub mod reader;
 
 use anyhow::{ensure, Context, Result};
 use chain::{Chain, Finalized, Genesis};
-use payment::{Kind, Payment, Pool};
+use payment::{Kind, Payment, Pools};
 use solana_transaction::versioned::VersionedTransaction;
 
 /// Everything that has been checked so far.
 pub struct Ledger {
     pub chain: Chain,
-    pub pool: Pool,
+    pub pools: Pools,
     /// Deposits, private payments and withdrawals.
     pub count: [u64; 3],
     /// The fewest signatures that a block had.
@@ -22,7 +22,7 @@ pub struct Ledger {
 
 impl Ledger {
     pub fn new(genesis: &Genesis) -> Result<Self> {
-        Ok(Ledger { chain: Chain::new(genesis)?, pool: Pool::default(), count: [0; 3], fewest: None })
+        Ok(Ledger { chain: Chain::new(genesis)?, pools: Pools::default(), count: [0; 3], fewest: None })
     }
 
     /// Check the next block and all private payments in it. `look` is shown
@@ -36,14 +36,19 @@ impl Ledger {
         for (raw, _) in b.txs.iter().zip(&b.outcomes).filter(|(_, o)| o.ok) {
             let tx: VersionedTransaction = bincode::deserialize(raw).with_context(|| format!("a transaction in block {}", b.height))?;
             let name = tx.signatures.first().context("a transaction without a signature")?;
-            for p in payment::payments(&tx).with_context(|| format!("block {}", b.height))? {
-                self.pool.accept(&p, &self.chain.id).with_context(|| format!("block {}", b.height))?;
-                self.count[p.kind as usize] += 1;
+            let paid = payment::payments(&tx).with_context(|| format!("block {}", b.height))?;
+            let with_token = paid.iter().any(|p| p.token.is_some());
+            for p in paid {
+                self.pools.accept(&p, &self.chain.id).with_context(|| format!("block {}", b.height))?;
+                // Beside a payment with a token stands one for its fee.
+                if p.token.is_some() || !with_token {
+                    self.count[p.kind as usize] += 1;
+                }
                 look(name.as_array(), &p)?;
             }
         }
         // The validators have signed the same notes that came out here.
-        ensure!(b.note_root == self.pool.root(), "block {} names other notes than there are", b.height);
+        ensure!(b.note_root == self.pools.root(), "block {} names other notes than there are", b.height);
         Ok(())
     }
 
@@ -52,9 +57,10 @@ impl Ledger {
     }
 }
 
-/// In QBUCK, which has nine places after the point.
-pub fn coins(units: i128) -> String {
-    let (sign, n) = (if units < 0 { "-" } else { "" }, units.unsigned_abs());
-    let text = format!("{sign}{}.{:09}", n / 1_000_000_000, n % 1_000_000_000);
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
+/// An amount with so many places after the point; QBUCK has nine.
+pub fn amount(units: i128, places: usize) -> String {
+    let digits = format!("{:0>width$}", units.unsigned_abs(), width = places + 1);
+    let (whole, part) = digits.split_at(digits.len() - places);
+    let (sign, part) = (if units < 0 { "-" } else { "" }, part.trim_end_matches('0'));
+    if part.is_empty() { format!("{sign}{whole}") } else { format!("{sign}{whole}.{part}") }
 }
