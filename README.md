@@ -1,0 +1,46 @@
+# QuietBuck: check it yourself
+
+[QuietBuck](https://quietbuck.xyz) is a chain with private payments. Its ledger is public, but the amounts and names in it are encrypted. This small program downloads that ledger and checks it on your own computer, so you do not have to take the word of our website.
+
+## Run it
+
+You need [Rust](https://rustup.rs) 1.89 or newer and a C compiler. The first build takes a few minutes.
+
+```sh
+git clone https://github.com/Quietbuck/quietbuck
+cd quietbuck
+
+cargo run --release                  # the whole ledger
+cargo run --release -- qbproof1...   # and what a payment receipt proves
+cargo run --release -- qbview1...    # and what a view key can read
+```
+
+The receipt or view key stays on your computer. The program only asks the site for the blocks, always from the first one. It stops with an error, and with exit code 1, at the first thing that does not hold.
+
+## What it checks
+
+| | |
+|---|---|
+| **Blocks** | Each block names the one before it, back to the genesis file, and is signed by more than two thirds of the validators. |
+| **Private payments** | Every zero-knowledge proof and every signature holds. No note is spent twice, and only notes that exist are spent. |
+| **The pool** | No more leaves the private pool than went in. |
+| **Receipts** | The amount, the address and the memo are the ones that were encrypted in that payment. |
+| **View keys** | What the key can read: payments received, and with a full key also those sent and the balance. |
+
+The proofs are checked with [`orchard`](https://crates.io/crates/orchard), the library that Zcash uses. The rest is in [`src/`](src): [`chain.rs`](src/chain.rs) for blocks and signatures, [`payment.rs`](src/payment.rs) for private payments, and [`reader.rs`](src/reader.rs) for receipts and view keys.
+
+`cargo test --release` runs it on a short recorded chain, and on copies of that chain with something changed in them.
+
+## What it does not show
+
+- **It does not run the public programs.** Public balances, and the hash of all accounts in each block, are what the validators signed. They are not worked out again here.
+- **It does not look at Solana.** Whether the vault of the bridge holds as many tokens as there are coins has to be looked up there.
+- **The genesis file comes from the site.** Compare the chain id that the program prints with one you got from somewhere else.
+- **It cannot see what was left out.** One operator runs all validators for now, and could leave out transactions or stop the network.
+- **There has been no outside audit,** neither of this program nor of the chain.
+
+This repository only has the checking program. The source of the chain, the wallet and the bridge is not in it.
+
+## License
+
+[Apache 2.0](LICENSE)

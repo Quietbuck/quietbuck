@@ -1,0 +1,31 @@
+{
+ "about": "A short chain made only for these tests, with two wallets that hold nothing.",
+ "genesis": {
+  "created_ms": 1798487825026,
+  "issued_lamports": 1000000000000000000,
+  "issued_to": "5cVReCyXWtkP4PDPwWexVz3w3VajC41o2g6qJzqez49g",
+  "name": "quietbuck-localnet",
+  "validators": [
+   "7DkKY3wAhQNmYSew7NDPhgp75Njwa6FZDxFQCXqqwmD6",
+   "DDyRMyVZ35jFd2RrC1yhqCezdWvJHAZRGvuB1vVm8Cy2",
+   "BcH9RWq7eJmHrzg223TRaUcEhPSvAQw99mnRYs5ZZMKj",
+   "6bkXsh9eX3qVPgj1ZKFE2vC2MW5kT8nQpVrZBFLdfn1A"
+  ]
+ },
+ "receipt": "qbproof1nrtcvsv9vktyxldg270amzvrrxzudzup3hx7nfnrdcuslh50ewu3fnxcthus6n8gyltknzx5md5caqufmn0g0qedqk04yhk7xj8h5psq5sjue5xk0ztkpfafu6hcunketc5ekm2w5cf8xr8z566uewuk3caskchnkg",
+ "pool": 57998275175,
+ "wallets": [
+  {
+   "name": "alice",
+   "full": "qbview1qglq20k6pl4rktpt0jqcvg0s64cpntgark4r0dh5vjqav0ntlq4mhkw6uu7r42ag770ysf2025pkcg5ptp3t7hcffeepdesxt2n8jlcq8qvh3w4432d3qkjnmff6k9lrxld9y5dcvkmsjh3vzmrkewnjmkstpadfehcqf7t7eml6mm9hufj42sa74hdzlxwp4chsp6q4rzy2u0jq55l2u3nyvduqah7cc077pe22r4d68eqn8j0k56tcgqtlgysl8uz87ajk",
+   "incoming": "qbview1qylq20k6pl4rktpt0jqcvg0s64cpntgark4r0dh5vjqav0ntlq4mhkw6uu7r42ag770ysf2025pkcg5ptp3t7hcffeepdesxt2n8jlcq3s7xqf",
+   "balance": 39948315175
+  },
+  {
+   "name": "bob",
+   "full": "qbview1q23uutpx9ez4upnacg8psr6znkgg83wsv3um3sm94vhgrf0ppcq43agsvzdj9e2wvrgf7lwyds637yr8nnq76x9ly503g46p55xz9eg5r2d4yemfs8j9cqxzfy4snd0654s6rrth07q73gkaznnalhwk4kqtejvt6f5qulf7vtnw2le6zt02fnx7yuvs9q7hgy64gvnkfwxzc0ya37ju0yrxuqmmsp6qwxz89t4tjydguqn6ev60shvuqe799m6n052k8lsd",
+   "incoming": "qbview1qx3uutpx9ez4upnacg8psr6znkgg83wsv3um3sm94vhgrf0ppcq43agsvzdj9e2wvrgf7lwyds637yr8nnq76x9ly503g46p55xz9eg5a2d8gf",
+   "balance": 18049960000
+  }
+ ]
+}
