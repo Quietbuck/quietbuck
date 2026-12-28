@@ -35,7 +35,7 @@ The proofs are checked with [`orchard`](https://crates.io/crates/orchard), the l
 
 - **It does not run the public programs.** Public balances, and the hash of all accounts in each block, are what the validators signed. They are not worked out again here.
 - **It does not look at Solana.** Whether the vault of the bridge holds as many tokens as there are coins has to be looked up there.
-- **The genesis file comes from the site.** Compare the chain id that the program prints with one you got from somewhere else.
+- **The genesis file comes from the site.** So compare the chain id that the program prints with this one of `quietbuck-1`: `7ca7de492014f3decb823c10233e4c4b7f71b996824f15bb48adb3c394fe4b4b`
 - **It cannot see what was left out.** One operator runs all validators for now, and could leave out transactions or stop the network.
 - **There has been no outside audit,** neither of this program nor of the chain.
 
